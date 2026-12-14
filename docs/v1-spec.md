@@ -11,11 +11,10 @@ the ticket's latest resolution wins and this document is the bug. Vocabulary fol
 `CONTEXT.md` exactly: an **exercise** is never a "workout", and `log` never names a
 domain concept.
 
-**Two areas are still open** and marked **⚠ Open** where they appear. Each is a
-ticket on the map; build work that touches them waits for it:
+**One area is still open** and marked **⚠ Open** where it appears. It is a ticket
+on the map; build work that touches it waits for it:
 
 - [The recorder's screen during a live shared session](https://github.com/kingdragonfly43/gym-notes/issues/32)
-- [Where a never-signed-in user's data lives](https://github.com/kingdragonfly43/gym-notes/issues/31)
 
 ---
 
@@ -365,24 +364,32 @@ Sources: [Friend graph, identity and sign-in flow](https://github.com/kingdragon
 as amended by
 [Enforcing one installation per account](https://github.com/kingdragonfly43/gym-notes/issues/20),
 [Account deletion under the daily delete quota](https://github.com/kingdragonfly43/gym-notes/issues/24),
-[Store age signals](https://github.com/kingdragonfly43/gym-notes/issues/23) and
-[How the app treats possible health data](https://github.com/kingdragonfly43/gym-notes/issues/28).
+[Store age signals](https://github.com/kingdragonfly43/gym-notes/issues/23),
+[How the app treats possible health data](https://github.com/kingdragonfly43/gym-notes/issues/28) and
+[Where a never-signed-in user's data lives](https://github.com/kingdragonfly43/gym-notes/issues/31)
+([ADR-0006](adr/0006-local-database-as-the-phone-store.md)).
 
-### 6.1 Accounts
+### 6.1 Accounts and where data lives
 
-- **An anonymous account exists from first launch.** Signing in **links** a Google
-  or Apple credential to it with `linkWithCredential()`, which preserves the UID.
+- **Every installation keeps its user data in a local SQLite database**, signed in
+  or not. It is the phone's only store.
+- **A never-signed-in user has no account at all**, Firebase or otherwise. Their
+  user data belongs to the installation and **never leaves the phone**. A first
+  launch makes **no server call before the first set is saved**, so it works with no
+  connection.
+- **Signing in** creates or opens the Google or Apple account directly with
+  `signInWithCredential()`. There is no anonymous sign-in and no
+  `linkWithCredential()`.
 - **Sign-in is required only** to open Add friend, show your own QR code, view
   friend requests, and attach or be attached as a recorder. Every other surface works
   signed out.
-- **Signed-in users get free cloud backup** of all their user data, restorable on a
-  new phone.
-
-> **⚠ Open: where a never-signed-in user's data lives.** The privacy policy promises
-> that a never-signed-in user's data never leaves the phone, but an anonymous
-> Firebase account syncing through Firestore would upload it. Creating an anonymous
-> account also needs a connection, which a first launch in a basement gym may not
-> have. See [Where a never-signed-in user's data lives](https://github.com/kingdragonfly43/gym-notes/issues/31).
+- **Signed-in users get free cloud backup:** a **cloud copy** of all their user data
+  in Firestore, restorable on a new phone. The app keeps it in step itself:
+  - an **upload queue** of local changes, sent when signed in and online, and marked
+    uploaded only on the server's acknowledgement;
+  - a **one-time download** to restore onto a new phone;
+  - a **session listener** during live shared sessions (§9.4).
+- **Firestore's offline persistence is off.** The upload queue is the only queue.
 
 ### 6.2 The sign-in sheet
 
@@ -415,15 +422,32 @@ disabled until it is ticked.
     "247 sessions, Mar 2024 – today" against "12 sessions, Jan – Feb 2024".
   - **An export of the side being discarded is offered first.**
   - The discard includes the exercise library, since it is part of user data.
+  - **Keeping the cloud side** clears the local database and downloads the cloud
+    copy, as a restore does.
+  - **Keeping the phone's side** calls a **"replace my cloud copy" server function**
+    that wipes the account's data tree (step 2 of §6.6's deletion function, without
+    deleting the account). The upload starts once it replies.
+- **The upload runs in the background.** Sign-in completes at once, so friends and
+  recording are available immediately, and the app stays fully usable. A quiet
+  indicator counts progress (*"Backing up… 4,200 of 26,000"*). The upload resumes
+  where it left off if the app is killed, and the user data counts as backed up only
+  once it finishes. Uploads send **values, never relative changes** such as
+  `increment`, under fixed document IDs, so a resend is harmless.
 - A **display name** is seeded from the provider where available and is always
   editable. Apple may return no name, so the app prompts for one if the provider
   gave none. An optional avatar may be set. Email is never shown to friends.
 
 ### 6.4 Sign-out
 
-The local user data stays on the phone, untouched. Friends and requests disappear
-from view. The app warns once: *"Your data stays on this phone. New sessions won't
-be backed up until you sign in again."*
+The local user data stays on the phone, untouched, and **uploading stops at that
+moment**. Friends and requests disappear from view. The app warns once: *"Your data
+stays on this phone. New sessions won't be backed up until you sign in again."*
+
+**Changes not yet uploaded** are counted before sign-out: *"12 sets from this phone
+haven't been backed up yet. If you sign out now, they stay on this phone only."* The
+user may **Sign out anyway**, or, when online, **Wait for backup**. Those changes are
+never uploaded later, even if the same account signs back in here; the choose-one
+prompt (§6.3) decides that sign-in as usual.
 
 ### 6.5 One installation per account
 
@@ -439,10 +463,14 @@ be backed up until you sign in again."*
     in place.
   - A banner stays across the top until dismissed: *"You signed in on another phone,
     so this one is now signed out. Anything you log here stays on this phone only."*
-- **Queued offline writes from the replaced installation race the sign-out, by
-  design.** They may land once, and nothing is lost either way. **This rule keeps a
-  user's own installations consistent. It is not a security boundary**, and nobody
-  should "fix" it with Security Rules.
+- **The server refuses uploads from a replaced installation.** Every write carries
+  the installation ID, and a **Security Rule** accepts it only when it matches the
+  account's current installation record. A refused change stays on the replaced
+  phone, as its banner says. This replaces the earlier "race by design" rule: with a
+  local store the new installation never listens to its own data, so late writes
+  would silently split the cloud copy from the phone that owns it
+  ([ADR-0006](adr/0006-local-database-as-the-phone-store.md)). **It keeps a user's own
+  installations consistent. It is still not a security boundary.**
 - The rule applies only to signed-in accounts. Recording for a friend is never a
   second-installation case.
 
@@ -478,10 +506,13 @@ Source: [ADR-0005](adr/0005-blaze-for-server-side-account-deletion.md).
 
   It is **idempotent**, and the app confirms completion on the spot (about a minute).
 - **A daily cleanup** repeats the sweep for the previous day's deletions, since a
-  replaced installation's ID token can recreate documents for up to an hour.
+  replaced installation's ID token can stay valid for up to an hour. §6.5's
+  installation rule already refuses those writes once the installation record is
+  gone; the cleanup is the backstop.
 - **Afterwards:**
   - "Keep this phone's copy" leaves the installation **exactly as a sign-out does**,
-    under a new anonymous account.
+    as an installation that has never signed in. The server's deletes never reach the
+    local database.
   - "Erase this phone too" leaves it like a fresh install, except that installation
     state survives.
 - **A replaced installation holding a deleted account** signs itself out, keeps its
@@ -619,10 +650,19 @@ attachment**, when the session ends or the recorder is detached.
 
 ### 9.4 Failure and lifecycle
 
+- **While any recorder is attached, the session is written to the cloud first.**
+  Every write into it, and every pen change, needs a connection, **for the owner as
+  well as the recorder**, and reaches the owner's local database through the session
+  listener. Outside an attachment the owner writes locally first and the upload queue
+  catches up ([ADR-0006](adr/0006-local-database-as-the-phone-store.md)).
 - **An offline pen holder's writes fail visibly and are never queued locally.** The
   holder sees a failed-to-record error telling them to ask the owner to take the pen
   back. The owner sees that the pen has gone dark and can take it back. **There is no
-  automatic transfer.**
+  automatic transfer.** An owner who is offline cannot take the pen back either, since
+  that is a write.
+- **A live session jumps the upload queue.** If the owner's first-sign-in upload is
+  still running at attach time, the session goes first and history fills in behind
+  it, so a recorder may briefly see incomplete history and personal records.
 - **Detaching a recorder who holds the pen** returns it to the owner. Their sets stay.
 - **Ending a session** detaches every recorder and discards anything not yet saved as
   a set. The recorder is told the session ended, rather than having the screen vanish.
@@ -696,10 +736,12 @@ as amended by [Age signals](https://github.com/kingdragonfly43/gym-notes/issues/
 
 ### 11.1 Stack
 
-**Flutter** for the client; **Firebase** for the backend: Cloud Firestore in
-**`us-central1`** (single region, a one-way door), Firebase Auth, Cloud Functions,
-Crashlytics. The reasoning and rejected alternatives are in
-[ADR-0002](adr/0002-flutter-and-firebase.md). Key packages: FlutterFire,
+**Flutter** for the client, with a **local SQLite database** as every installation's
+store; **Firebase** for the backend: Cloud Firestore in
+**`us-central1`** (single region, a one-way door) holding signed-in accounts' cloud
+copies, Firebase Auth, Cloud Functions, Crashlytics. The reasoning and rejected
+alternatives are in [ADR-0002](adr/0002-flutter-and-firebase.md) and
+[ADR-0006](adr/0006-local-database-as-the-phone-store.md). Key packages: FlutterFire,
 `google_mobile_ads`, `in_app_purchase`, `sign_in_with_apple`, and `mobile_scanner`
 for QR.
 
@@ -714,6 +756,13 @@ Turning either on must revisit deletion and the retention disclosure.
 - One document per `Set` (~1 write/sec/document ceiling).
 - No transactions on the offline path.
 - Changed-field writes only.
+- **Values only, never `increment`**: a write whose acknowledgement is lost can be
+  applied twice. Document IDs are fixed, so resends are harmless.
+- **Offline persistence off**; the app's upload queue is the only queue.
+- **Every user-data write carries the installation ID**, checked by a Security Rule
+  against the account's current installation record (§6.5).
+- **The local database has its own schema version** and upgrades its tables on the
+  phone. The cloud copy and export stay expand-only (§11.4).
 - Free quotas are **daily** (50k reads / 20k writes / 20k deletes), and Blaze bills
   beyond them. A heavy five-year user is about 26,000 set documents.
 
@@ -750,8 +799,8 @@ Source: [ADR-0004](adr/0004-force-update-over-schema-migration.md).
   - the **minimum supported app version**;
   - the **current released build's OS floor per platform**.
 
-  It is read at launch and cached. A device offline with a stale cached value
-  proceeds normally.
+  It is read at launch, without sign-in, and the app stores the last value itself. A
+  device offline with a stale stored value proceeds normally.
 - **Below the minimum, the app does not run.** The launch gate offers updating and
   **one other action: export**. There is no browsing, no logging and no statistics.
   - If the device's OS is below the released build's floor, the gate says plainly
@@ -796,7 +845,7 @@ Sources: [Privacy policy and store data disclosures](https://github.com/kingdrag
 - **Every signed-in user's cloud copy is treated as possible consumer health data**
   under Washington's My Health My Data Act, and as Connecticut sensitive data where a
   note reveals a condition.
-- Never-signed-in, local-only data is outside that stance (but see §6.1 ⚠).
+- Never-signed-in data never leaves the phone (§6.1) and is outside that stance.
 - **Free-text fields stay as they are**, with no hint and no filtering.
 - **The app stores no body mass anywhere.**
 
@@ -907,12 +956,12 @@ week they are written (§2).
 
 | # | Step | Contents | Waits on |
 |---|---|---|---|
-| 1 | **Foundations** | Flutter project; Firebase on Blaze with budget alert; Firestore offline persistence; installation ID; Crashlytics with its switch; the local-data arrangement for never-signed-in users | ⚠ [Where a never-signed-in user's data lives](https://github.com/kingdragonfly43/gym-notes/issues/31) |
+| 1 | **Foundations** | Flutter project; local SQLite database with its own schema version; Firebase on Blaze with budget alert; Firestore with offline persistence off; installation ID; Crashlytics with its switch | — |
 | 2 | **Solo set entry** | Categories, exercises, starter library; sessions → supersets → rounds → sets → steps; session index, picker, entry screen, new exercise form; prefill, steppers, auto-advance, drop set, half rep, rest timer, PR badge; session lifecycle, reopen, mark-delete; units | — |
 | 3 | **App shell and history** | Tab bar; Today with Continue/Finish and the Start session block; History list and month view; session detail and reopen; Exercises library; per-exercise History and Graph tabs; Friends tab shell; Settings | 2 |
 | 4 | **Splits** | Splits list, active split, derived next day, "Day 2 · Pull" line, agenda copy | — |
 | 5 | **Export, import and the launch gate** | Export file, share sheet, import replace with validation; force-update document, launch gate and export fire exit | — |
-| 6 | **Sign-in and cloud backup** | Sign-in sheet with consent; linking; choose-one prompt; sign-out; one installation per account; sign-in nudge; age signals and the under-13 rule; **account deletion** (server function, daily cleanup, Apple revocation) | 1 |
+| 6 | **Sign-in and cloud backup** | Sign-in sheet with consent; upload queue, background first upload and restore; choose-one prompt with the "replace my cloud copy" function; sign-out with the unsent-changes warning; one installation per account with its Security Rule; sign-in nudge; age signals and the under-13 rule; **account deletion** (server function, daily cleanup, Apple revocation) | 1 |
 | 7 | **Friends** | Display name/avatar, QR code and scan, requests, aliases, removal, split grant | 6 |
 | 8 | **Live shared sessions** | Attach, pen, schema-version check, live sync, recorder access window, offline failure, end/reopen, mutual recording, the recorder's screen | 7, ⚠ [The recorder's screen](https://github.com/kingdragonfly43/gym-notes/issues/32) |
 | 9 | **Monetization** | Remove Ads with restore and account attachment; interstitial on save with threshold, cap, `TEEN`/`CHILD`, `rdp=1`; announcement card; the shared-session entitlement rule | 8 |
@@ -967,7 +1016,7 @@ config files live in a gitignored folder in the repo.
 
 ## 15. Open questions carried into the build
 
-- **The two ⚠ Open tickets** above. Each one's resolution amends this document.
+- **The ⚠ Open ticket** above. Its resolution amends this document.
 - **Watch list:** New York S9269 (health privacy bill, pending); Washington AG
   guidance on fitness data; the *In re Amazon Ads SDK* litigation; Play's API 37
   target date; the Utah and Louisiana effective-date changes.

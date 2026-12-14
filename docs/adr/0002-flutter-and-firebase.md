@@ -77,7 +77,10 @@ field.
 - **Transactions cannot be used on the offline-capable hot path** — Firestore
   transactions fail outright while offline. Batched writes and atomic field
   transforms (`increment`, `arrayUnion`, `serverTimestamp`) are the offline-safe
-  primitives instead.
+  primitives instead. **Corrected** by
+  [ADR-0006](0006-local-database-as-the-phone-store.md): a batch whose
+  acknowledgement is lost can be applied twice, so `increment` is not safe, and
+  uploads send values only.
 - **Firestore's free quotas are confirmed daily**, not monthly: 50,000
   reads, 20,000 writes, 20,000 deletes per day, resetting around midnight
   Pacific ([firebase.google.com/docs/firestore/quotas](https://firebase.google.com/docs/firestore/quotas),
@@ -99,4 +102,9 @@ field.
 - The anonymous-to-signed-in upgrade uses `linkWithCredential()`, which
   preserves the Firebase UID and therefore the user's whole log — this is the
   mechanism the "local-first with optional sign-in, never lose two years of
-  lifts" decision on the map depends on.
+  lifts" decision on the map depends on. **Superseded** by
+  [ADR-0006](0006-local-database-as-the-phone-store.md): a never-signed-in user
+  has no Firebase account, every installation keeps its user data in a local
+  SQLite database, and Firestore holds only a signed-in account's cloud copy.
+  That removes the first-party offline persistence this ADR weighed against
+  Supabase; Firebase was kept on the grounds ADR-0006 records.

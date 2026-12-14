@@ -20,7 +20,10 @@ phone has to survive for days to finish. Every day it runs, it spends the delete
 quota every other user needs. And the local copy *is* Firestore's offline cache of
 the cloud documents, so deleting the cloud copy through the phone's own Firestore
 instance deletes the phone's copy too — which breaks the "delete my account and
-keep this phone's copy" choice outright.
+keep this phone's copy" choice outright. (Since
+[ADR-0006](0006-local-database-as-the-phone-store.md) the phone's copy lives in a
+local database the server's deletes never reach, so this count no longer
+applies; the first two stand.)
 
 **Delete the sign-in at once and sweep the data from the developer's Mac, on
 Spark** is free and would work, paced under the quota. It was ruled out as
@@ -64,6 +67,12 @@ under Firestore's per-document write ceiling.
 - **A daily cleanup repeats the sweep for accounts deleted the previous day.** An
   ID token stays valid for up to an hour after the user is deleted, so a replaced
   installation's queued writes can recreate documents inside a deleted account.
+  [ADR-0006](0006-local-database-as-the-phone-store.md)'s installation rule
+  refuses those writes once the installation record is gone, and the cleanup
+  stays as a backstop.
+- **The data-tree wipe is reused** by ADR-0006's "replace my cloud copy" function,
+  which runs step 2 without deleting the account when a user signing in keeps the
+  phone's data over a non-empty cloud copy.
 - **Sign in with Apple revocation happens on the phone**, using the authorization
   code from the sign-in-again step, before the function is called. Firebase stores
   no Apple tokens, so a deletion requested by email cannot revoke, and the
