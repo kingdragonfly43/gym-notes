@@ -149,15 +149,25 @@ concept here.
 ## Identity and sharing
 
 **Account**:
-The identity a user's data belongs to. Exists from first launch as an anonymous account,
-and becomes a signed-in account when linked to a Google or Apple credential.
-_Avoid_: User, profile, login
+The identity a user's data belongs to once they sign in with Google or Apple. A user
+who has never signed in has no account: their user data belongs to the installation
+and never leaves the phone. Every account is a signed-in account.
+_Avoid_: User, profile, login, anonymous account
+
+**Cloud copy**:
+A signed-in account's copy of its user data, kept off the phone so it can be restored
+onto a new one. It is a copy and never the record: the installation's own copy is what
+the user trains from, and the cloud copy follows it. It is kept up to date only from
+the one installation the account is signed in on, and it stops following that
+installation the moment it signs out, so anything changed but not yet copied stays on
+that phone alone. A never-signed-in user has none.
+_Avoid_: Backup (except in user-facing copy), sync, server data
 
 **Account deletion**:
 Erasing a signed-in account, its cloud copy of the user data, and everything about it
 stored with other accounts: its friendships, friend requests and split grants. The
-installation that deletes is left exactly as a sign-out leaves it, under a new
-anonymous account, unless the user also chooses to erase it. Copies on other
+installation that deletes is left exactly as a sign-out leaves it, as an installation
+that has never signed in, unless the user also chooses to erase it. Copies on other
 installations are never erased. Sets the deleted account entered as a recorder stay
 in their owners' sessions. Not to be confused with erasing an installation's data,
 which is the only deletion a never-signed-in user has.
@@ -169,8 +179,8 @@ An account is signed in on at most one installation at a time, and the most rece
 sign-in wins; the installation it replaces signs itself out the next time it is
 online, keeping its local copy of the user data. Reinstalling the app makes a new
 installation, even on the same phone, because the app has no way to recognise a
-phone, only its own install. An anonymous account lives on exactly one installation
-by construction.
+phone, only its own install. A user who has never signed in has no account, so their
+user data belongs to exactly one installation by construction.
 _Avoid_: Device, phone (except in user-facing copy)
 
 **Age signal**:

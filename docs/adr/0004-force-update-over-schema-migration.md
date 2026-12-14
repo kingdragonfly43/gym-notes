@@ -22,7 +22,11 @@ roughly 26,000 set documents for *one* user. Migrating a single heavy user's
 record therefore exceeds the whole project's daily write quota before anyone
 else opens the app. There is no cheaper local path either — Firestore's offline
 persistence is a cache of the cloud documents, not a separate store, so
-migrating on the device and writing to the cloud are the same act. Cloud
+migrating on the device and writing to the cloud are the same act. (No longer
+true since [ADR-0006](0006-local-database-as-the-phone-store.md) made a local
+SQLite database the phone's store: local tables now carry their own version and
+upgrade on the device. The cloud copy and the export file are still governed by
+this ADR.) Cloud
 Functions require the Blaze plan just to provision, so a server-side migration
 is not available in v1 at all. The machinery is kept as a declared exception
 that has to justify itself, because promising never to need it is a promise
@@ -95,7 +99,9 @@ update, and that is an acceptable price.
   this rule, expand-only is unsafe: a build editing a set silently strips the
   fields it does not know about.
 - **Force update is driven by a minimum supported app version held in a
-  Firestore document**, read at launch and cached. A device offline with a
+  Firestore document**, read at launch and cached (by the app itself since
+  [ADR-0006](0006-local-database-as-the-phone-store.md) switched Firestore's
+  offline persistence off). A device offline with a
   stale cached value proceeds normally, which is correct — it cannot be meeting
   newer data either.
 - **The minimum must not be raised until both stores are serving the new
@@ -150,4 +156,7 @@ update, and that is an acceptable price.
   its sign-out and may land once. They are harmless here: an older build's writes
   are safe under expand-only and changed-fields-only, and a newer build's could
   only matter for a breaking change during the rollout window, which is already
-  the narrowest case this ADR accepts.
+  the narrowest case this ADR accepts. **Amended** by
+  [ADR-0006](0006-local-database-as-the-phone-store.md): a Security Rule now
+  refuses writes from a replaced installation, so those queued writes stay on
+  the replaced phone instead of landing.
